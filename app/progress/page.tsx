@@ -44,6 +44,7 @@ export default function ProgressPage() {
     mapItems,
     mapOverview,
     hydrated,
+    isCloudSync,
     recordSession,
     resetStats,
   } = useStudyStats();
@@ -55,7 +56,7 @@ export default function ProgressPage() {
   const [isLogModalOpen, setIsLogModalOpen] = useState(false);
   const [isResetModalOpen, setIsResetModalOpen] = useState(false);
   const [isReviewModalOpen, setIsReviewModalOpen] = useState(false);
-  const { summary: reviewSummary } = useReviewQueue();
+  const { summary: reviewSummary, analytics: reviewAnalytics } = useReviewQueue();
   const logDialogRef = useDialog<HTMLDivElement>(isLogModalOpen, () => setIsLogModalOpen(false));
   const resetDialogRef = useDialog<HTMLDivElement>(isResetModalOpen, () => setIsResetModalOpen(false));
   const logTitleId = useId();
@@ -134,6 +135,7 @@ export default function ProgressPage() {
           <div className={styles.heroContent}>
             <span className={styles.heroEyebrow}>
               <span>{motif.brandEmoji}</span> My Learning Progress
+              {isCloudSync && <span className="cloud-sync-badge">✓ Cloud Synced</span>}
             </span>
             <h1 className={styles.heroTitle}>
               Watch what you know <em>grow.</em>
@@ -291,6 +293,7 @@ export default function ProgressPage() {
                 {reviewSummary.totalTrackedNodes} concept{reviewSummary.totalTrackedNodes === 1 ? "" : "s"} scheduled with SM-2
               </p>
             </div>
+            <p>{reviewAnalytics.totalReviews} reviews completed · Retention {reviewAnalytics.retention===null?"No reviews yet":`${reviewAnalytics.retention}%`} · Next scheduled {reviewAnalytics.nextDueAt?new Date(reviewAnalytics.nextDueAt).toLocaleDateString():"Review a concept to start"}</p>
             <button
               type="button"
               className={styles.btnPrimary}

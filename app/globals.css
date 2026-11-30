@@ -2624,3 +2624,18 @@ html.dark[data-theme="strawberry-lemonade"] {
   transform: translateY(-1px);
 }
 
+.cloud-sync-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 9999px;
+  background: rgba(16, 185, 129, 0.15);
+  color: #10b981;
+  border: 1px solid rgba(16, 185, 129, 0.3);
+  margin-left: 8px;
+  vertical-align: middle;
+}
+
