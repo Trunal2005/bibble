@@ -12,9 +12,7 @@ export interface CloneMapOptions {
  * Generates a collision-resistant unique ID for maps, nodes, and edges.
  */
 export function generateUniqueId(prefix: string): string {
-  const timestamp = Date.now();
-  const randomStr = Math.random().toString(36).slice(2, 9);
-  return `${prefix}-${timestamp}-${randomStr}`;
+  return `${prefix}-${crypto.randomUUID()}`;
 }
 
 /**
@@ -72,7 +70,7 @@ export function cloneLearningMap(
     // Maintain strict referential integrity: only link if both endpoints exist in the clone
     if (newSource && newTarget) {
       clonedEdges.push({
-        id: `edge-${newSource}-${newTarget}`,
+        id: generateUniqueId("edge"),
         source: newSource,
         target: newTarget,
       });
@@ -88,7 +86,7 @@ export function cloneLearningMap(
     bibbles: clonedBibbles,
     edges: clonedEdges,
     forkedFrom: forkedFromId,
-    version: 1,
+    version: undefined,
   };
 }
 
@@ -104,17 +102,19 @@ export async function forkMap(
   const storageKey = options.storageKey ?? "bibble-maps";
 
   // Persist with versioning to Supabase (if connected) or local storage
-  await saveMapWithVersion(cloned, storageKey);
+  const result = await saveMapWithVersion(cloned, storageKey);
+  if (result.status !== "saved") throw new Error(result.status === "conflict" ? "Fork could not be created. Please retry." : result.message);
+  const committed = result.map;
 
   // Guarantee user-scoped local storage contains the new map immediately
   try {
     const localMaps = getStoredMaps(storageKey);
     if (!localMaps.some((m) => m.id === cloned.id)) {
-      setStoredMaps([...localMaps, cloned], storageKey);
+      setStoredMaps([...localMaps, committed], storageKey);
     }
   } catch {
     // Ignore storage quota errors in non-browser environments
   }
 
-  return cloned;
+  return committed;
 }

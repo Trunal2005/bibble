@@ -61,6 +61,7 @@ const store = new Map<string, string>();
 describe("roadmap forking and deep-graph cloning architecture", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockSaveMapWithVersion.mockImplementation(async (map) => ({status:"saved",storage:"local",map:{...map,version:1}}));
     store.clear();
     vi.stubGlobal("window", {
       localStorage: {
@@ -81,8 +82,8 @@ describe("roadmap forking and deep-graph cloning architecture", () => {
     it("generates distinct prefixed identifiers", () => {
       const id1 = generateUniqueId("map");
       const id2 = generateUniqueId("map");
-      expect(id1).toMatch(/^map-\d+-[a-z0-9]+$/);
-      expect(id2).toMatch(/^map-\d+-[a-z0-9]+$/);
+      expect(id1).toMatch(/^map-[a-f0-9-]{36}$/);
+      expect(id2).toMatch(/^map-[a-f0-9-]{36}$/);
       expect(id1).not.toBe(id2);
     });
   });
@@ -174,12 +175,18 @@ describe("roadmap forking and deep-graph cloning architecture", () => {
   });
 
   describe("forkMap", () => {
+    it("does not return an unsaved fork when persistence fails", async () => {
+      mockSaveMapWithVersion.mockResolvedValueOnce({status:"error",message:"offline"});
+      await expect(forkMap(sampleTestMap)).rejects.toThrow("offline");
+      expect(store.size).toBe(0);
+    });
+
     it("persists the cloned map to versioned storage and updates local state", async () => {
       const forked = await forkMap(sampleTestMap, { newTitle: "My Personal Roadmap" });
 
       expect(forked.title).toBe("My Personal Roadmap");
       expect(forked.version).toBe(1);
-      expect(mockSaveMapWithVersion).toHaveBeenCalledWith(forked, "bibble-maps");
+      expect(mockSaveMapWithVersion).toHaveBeenCalledWith(expect.objectContaining({id:forked.id,version:undefined}), "bibble-maps");
 
       // Verify it was added to local storage
       const storedRaw = window.localStorage.getItem("bibble-maps");

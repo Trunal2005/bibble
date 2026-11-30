@@ -1,6 +1,7 @@
+-- Lineage also references code-defined templates, which have no database row.
 -- Migration: Add forked_from lineage column and update atomic versioned persistence procedure.
 alter table public.learning_maps
-  add column if not exists forked_from text references public.learning_maps(id) on delete set null;
+  add column if not exists forked_from text;
 
 create index if not exists learning_maps_forked_from_idx on public.learning_maps(forked_from);
 

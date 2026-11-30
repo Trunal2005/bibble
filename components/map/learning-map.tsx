@@ -7,9 +7,10 @@ import { MapHeader } from "@/components/map/map-header";
 import { ShortcutsDialog } from "@/components/map/shortcuts-dialog";
 import { RevisionHistoryDialog } from "@/components/map/revision-history-dialog";
 import { getShortcutAction, isEditableTarget } from "@/lib/map-shortcuts";
-import { useLocalStorage } from "@/hooks/use-local-storage";
+import { useMapSession, useMapStorage } from "@/components/auth/map-session-provider";
 import { useUnsavedChangesGuard } from "@/hooks/use-unsaved-changes-guard";
 import { exportMapAsBibbleJson } from "@/lib/maps/export-import";
+import { applySugiyamaLayout, calculateSmartPosition } from "@/lib/maps/layout";
 import { flowToMap, mapToFlow } from "@/lib/map-utils";
 import { loadLatestMap, saveMapWithVersion } from "@/lib/maps/persistence";
 import { recordMapRevision } from "@/lib/maps/history";
@@ -99,6 +100,7 @@ const createHistory = (nodes: Node<BibbleNodeData>[], edges: Edge[]): EditHistor
 });
 
 export function LearningMapCanvas({ initialMap, editable = false, preferInitialMap = false }: { initialMap: LearningMap; editable?: boolean; preferInitialMap?: boolean }) {
+  const userId = useMapSession();
   const router = useRouter();
   const resolutionRef = useRef(false);
   const [mapBase, setMapBase] = useState(initialMap);
@@ -123,7 +125,7 @@ export function LearningMapCanvas({ initialMap, editable = false, preferInitialM
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [currentRevision, setCurrentRevision] = useState(initialMap.version ?? 0);
-  const [storedMaps, setStoredMaps, hydrated] = useLocalStorage<LearningMap[]>("bibble-maps", []);
+  const [storedMaps, setStoredMaps, hydrated] = useMapStorage<LearningMap[]>("bibble-maps", []);
   const flowRef = useRef<ReactFlowInstance<Node<BibbleNodeData>, Edge> | null>(null);
   const historyRef = useRef<EditHistory | null>(null);
   const loadedMapIdRef = useRef<string | null>(null);
@@ -340,7 +342,7 @@ export function LearningMapCanvas({ initialMap, editable = false, preferInitialM
     // Per-tab recovery draft never replaces another tab's shared cache.
     try { window.sessionStorage.setItem(`bibble-map-draft:${next.id}`, JSON.stringify(next)); } catch { /* Canvas remains available if storage is full. */ }
     try {
-      const result = await saveMapWithVersion(next);
+      const result = await saveMapWithVersion(next, undefined, userId ?? undefined);
       if (result.status === "conflict") {
         conflictRef.current = true;
         setConflict(true);
@@ -369,14 +371,14 @@ export function LearningMapCanvas({ initialMap, editable = false, preferInitialM
     } finally {
       inFlightRef.current = false;
     }
-  }, [setStoredMaps]);
+  }, [setStoredMaps, userId]);
 
   const saveMap = useCallback(async (updatedBibble?: Bibble) => {
     if (conflictRef.current || inFlightRef.current) return false;
     const currentNodes = updatedBibble
       ? nodesRef.current.map((n) => n.id === updatedBibble.id ? { ...n, data: updatedBibble as BibbleNodeData } : n)
       : nodesRef.current;
-    const next = { ...flowToMap(mapBase, currentNodes, edgesRef.current), version: revisionRef.current };
+    const next = { ...flowToMap(mapBase, currentNodes, edgesRef.current), version: revisionRef.current, updatedAt: new Date().toISOString() };
     return persistSnapshot(next);
   }, [mapBase, persistSnapshot]);
 
@@ -388,7 +390,7 @@ export function LearningMapCanvas({ initialMap, editable = false, preferInitialM
     try {
       const local = { ...flowToMap(mapBase, nodesRef.current, edgesRef.current), version: revisionRef.current };
       if (action === "copy") {
-        const result = await saveMapWithVersion(cloneMapForConflict(local));
+        const result = await saveMapWithVersion(cloneMapForConflict(local), undefined, userId ?? undefined);
         if (result.status !== "saved") throw new Error("Could not save a copy. Your current changes are still here.");
         if (result.storage === "cloud") {
           try { setStoredMaps((current) => [...current, result.map]); }
@@ -432,7 +434,7 @@ export function LearningMapCanvas({ initialMap, editable = false, preferInitialM
 
   const addBibble = () => {
     const id = `bibble-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    const position = { x: 320, y: 180 };
+    const position = calculateSmartPosition(nodesRef.current, edgesRef.current, selectedId);
     const nextNodes: Node<BibbleNodeData>[] = [
       ...nodesRef.current,
       {
@@ -519,7 +521,20 @@ export function LearningMapCanvas({ initialMap, editable = false, preferInitialM
     setSelectedId(id);
   };
 
-  const fitView = () => flowRef.current?.fitView({ padding: 0.22 });
+  const fitView = useCallback(() => {
+    flowRef.current?.fitView({ padding: 0.22 });
+  }, []);
+
+  const handleAutoLayout = useCallback(() => {
+    if (!editable) return;
+    const layoutedNodes = applySugiyamaLayout(nodesRef.current, edgesRef.current);
+    nodesRef.current = layoutedNodes;
+    setNodes(layoutedNodes);
+    recordHistory(layoutedNodes, edgesRef.current);
+    window.setTimeout(() => {
+      fitView();
+    }, 40);
+  }, [editable, fitView, recordHistory, setNodes]);
 
   const handleExport = useCallback(() => {
     const current = flowToMap(initialMap, nodesRef.current, edgesRef.current);
@@ -593,6 +608,7 @@ export function LearningMapCanvas({ initialMap, editable = false, preferInitialM
              onUndo={undo}
              onRedo={redo}
              onFit={fitView}
+              onAutoLayout={handleAutoLayout}
              onExport={handleExport}
              onSave={() => saveMap()}
              onShowHistory={() => setShowHistory(true)}
